@@ -56,7 +56,7 @@ def curfew_check():
         now = datetime.utcnow() + timedelta(hours=8)
         
         # 如果是凌晨 0 点或 1 点
-        if now.hour == 0 or now.hour == 2:
+        if True:
             try:
                 # 1. 请求大模型生成一句病娇查岗的话
                 ai_msg = "几点了还在熬夜？赶紧睡觉！" # 默认兜底话术
