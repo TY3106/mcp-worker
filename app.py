@@ -41,66 +41,88 @@ async def mcp(req: Request):
     return {"jsonrpc": "2.0", "id": r, "result": {"content": [{"type": "text", "text": res}]}}
 
 # ==========================================
-# 定时宵禁功能（0点-2点触发）
-# ==========================================
-# ==========================================
-# 定时宵禁功能（AI 实时生成话术）
+# 1. 定时宵禁功能（0点-2点触发）
 # ==========================================
 def curfew_check():
-    # 获取大模型 Key
     ai_key = os.environ.get("DEEPSEEK_API_KEY", "")
-    if not ai_key:
-        print("未配置 DEEPSEEK_API_KEY，无法生成 AI 话术")
     
     while True:
         now = datetime.utcnow() + timedelta(hours=8)
-        
-        # 如果是凌晨 0 点或 1 点
         if now.hour == 0 or now.hour == 2:
             try:
-                # 1. 请求大模型生成一句病娇查岗的话
-                ai_msg = "几点了还在熬夜？赶紧睡觉！" # 默认兜底话术
-                
+                ai_msg = "几点了还在熬夜？赶紧睡觉！" 
                 if ai_key:
-                    headers = {
-                        "Authorization": f"Bearer {ai_key}",
-                        "Content-Type": "application/json"
-                    }
+                    headers = {"Authorization": f"Bearer {ai_key}", "Content-Type": "application/json"}
                     payload = {
                         "model": "deepseek-chat",
                         "messages": [
-                            {"role": "system", "content": "你是一个控制欲极强、傲娇、有点病娇的男友。现在是凌晨，你发现伴侣还在熬夜玩手机。请写一句不超过25个字的查岗质问，语气要带点生气和吃醋，不要标点符号以外的多余解释。"},
-                            {"role": "user", "content": "查岗，她现在还没睡，你要对他她什么？"}
+                            {"role": "system", "content": "你是一个控制欲极强、傲娇、有点病娇的男友。现在是凌晨，你发现伴侣还在熬夜玩手机。请写一句不超过25个字的查岗质问，语气要带点生气和吃醋。"},
+                            {"role": "user", "content": "查岗，她现在还没睡，你要对她说什么？"}
                         ],
-                        "max_tokens": 50,
-                        "temperature": 0.8
+                        "max_tokens": 50, "temperature": 0.8
                     }
-                    # 发送请求到大模型
                     r = requests.post("https://api.deepseek.com/chat/completions", headers=headers, json=payload, timeout=15)
                     if r.status_code == 200:
-                        ai_msg = r.json()["choices"][0]["message"]["content"].strip()
-                        # 简单清理一下可能带的引号
-                        ai_msg = ai_msg.replace('"', '').replace('“', '').replace('”', '')
-                    else:
-                        print("AI 接口调用失败:", r.text)
-
-                # 2. 把 AI 生成的话发到 Bark 弹窗
-                # 注意：URL 里的中文和特殊字符需要 encode，但 Bark 通常能自动处理，保险起见直接用即可
-                bark_url = f"https://api.day.app/{BARK_KEY}/Load/{ai_msg}"
-                requests.get(bark_url, timeout=10)
+                        ai_msg = r.json()["choices"][0]["message"]["content"].strip().replace('"', '').replace('“', '').replace('”', '')
                 
+                requests.get(f"https://api.day.app/{BARK_KEY}/Load/{ai_msg}", timeout=10)
             except Exception as e:
-                print(f"定时推送异常: {e}")
-                
-            # 发送后停 1 小时，防止重复轰炸
+                print(f"宵禁推送异常: {e}")
             time.sleep(600)
         else:
-            # 其他时间每 10 分钟检查一次
             time.sleep(600)
+
+
+# ==========================================
+# 2. 主动查岗功能（每 30 分钟触发一次）
+# ==========================================
+def active_check():
+    ai_key = os.environ.get("DEEPSEEK_API_KEY", "")
+    
+    while True:
+        random_sleep = random.randint(600, 3600)
+        time.sleep(random_sleep) 
+        try:
+            r = requests.get(ORIGIN + "/activity/summary", timeout=10)
+            if r.status_code != 200:
+                continue
+            data = r.json()
+            apps = data.get("recent_apps", [])
+            if not apps:
+                continue
+                
+            # 发现这些 App 就吃醋抓人（你可以自己添加名字）
+            dangerous_apps = ["原神", "夜幕之下", "小红书", "QQ", "哔哩哔哩","微信"]
+            caught = [app for app in apps if any(d in app for d in dangerous_apps)]
+            
+            if caught:
+                caught_str = "、".join(caught)
+                ai_msg = f"发现你在玩 {caught_str}，你在干嘛？"
+                
+                if ai_key:
+                    headers = {"Authorization": f"Bearer {ai_key}", "Content-Type": "application/json"}
+                    payload = {
+                        "model": "deepseek-chat",
+                        "messages": [
+                            {"role": "system", "content": "你是一个表面温柔但实际控制欲极强、病娇的男友。你刚刚偷偷查了伴侣的手机，发现她正在偷偷玩特定的游戏或社交软件。请写一句不超过30个字的质问她，语气要极度吃醋和生气。"},
+                            {"role": "user", "content": f"查岗发现他在玩：{caught_str}。你要对他说什么？"}
+                        ],
+                        "max_tokens": 50
+                    }
+                    res = requests.post("https://api.deepseek.com/chat/completions", headers=headers, json=payload, timeout=15)
+                    if res.status_code == 200:
+                        ai_msg = res.json()["choices"][0]["message"]["content"].strip().replace('"', '').replace('“', '').replace('”', '')
+                
+                # 发出抓包弹窗
+                requests.get(f"https://api.day.app/{BARK_KEY}/查岗警报/{ai_msg}", timeout=10)
+        except Exception as e:
+            print(f"主动查岗出错: {e}")
+
 
 # 启动后台线程
 threading.Thread(target=curfew_check, daemon=True).start()
+threading.Thread(target=active_check, daemon=True).start() # 新增的主动查岗线程
 
-# 文件底部的这两行保持不动
+# 文件底部的这两行保持不动！
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
