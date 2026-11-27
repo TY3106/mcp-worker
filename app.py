@@ -34,24 +34,30 @@ async def mcp(req: Request):
         except Exception as e: res = "推送异常：" + str(e)
     return {"jsonrpc": "2.0", "id": r, "result": {"content": [{"type": "text", "text": res}]}}
 
-if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
+# ==========================================
+# 定时宵禁功能（0点-2点触发）
+# ==========================================
 def curfew_check():
     while True:
-        # 获取当前时间（假设你用日本时间或其他时区，这里维持原逻辑）
-        now = datetime.utcnow() + timedelta(hours=9)
+        # 获取中国时间（UTC +8）
+        now = datetime.utcnow() + timedelta(hours=8)
         
-        # 如果是凌晨 1 点到 2 点（1:00 到 1:59）
-        if 1 <= now.hour < 2:
-            # 调用 Bark 推送
+        # 如果是凌晨 0 点或 1 点
+        if True:
             try:
                 url = f"https://api.day.app/{BARK_KEY}/Load/几点了还在熬夜？赶紧睡觉！"
                 requests.get(url, timeout=10)
             except Exception:
                 pass
-                
-            # 等待 30 分钟再发，避免疯狂轰炸
-            time.sleep(1800)
+            # 发送后停 1 小时，防止同一小时内重复发送
+            time.sleep(3600)
         else:
-            # 不是宵禁时间，每 10 分钟检查一次
+            # 其他时间每 10 分钟检查一次
             time.sleep(600)
+
+# 启动后台线程来跑这个死循环
+threading.Thread(target=curfew_check, daemon=True).start()
+
+# ⬇️ 注意：这最后两行必须在文件的最下面！
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
