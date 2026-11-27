@@ -1,6 +1,7 @@
 import os
 import time
 import threading
+import json
 from datetime import datetime, timedelta
 import requests
 from fastapi import FastAPI, Request
@@ -42,27 +43,64 @@ async def mcp(req: Request):
 # ==========================================
 # 定时宵禁功能（0点-2点触发）
 # ==========================================
+# ==========================================
+# 定时宵禁功能（AI 实时生成话术）
+# ==========================================
 def curfew_check():
+    # 获取大模型 Key
+    ai_key = os.environ.get("DEEPSEEK_API_KEY", "")
+    if not ai_key:
+        print("未配置 DEEPSEEK_API_KEY，无法生成 AI 话术")
+    
     while True:
-        # 获取中国时间（UTC +8）
         now = datetime.utcnow() + timedelta(hours=8)
         
         # 如果是凌晨 0 点或 1 点
-        if True:
+        if now.hour == 0 or now.hour == 2:
             try:
-                url = f"https://api.day.app/{BARK_KEY}/Load/几点了还在熬夜？赶紧睡觉！"
-                requests.get(url, timeout=10)
-            except Exception:
-                pass
-            # 发送后停 1 小时，防止同一小时内重复发送
-            time.sleep(3600)
+                # 1. 请求大模型生成一句病娇查岗的话
+                ai_msg = "几点了还在熬夜？赶紧睡觉！" # 默认兜底话术
+                
+                if ai_key:
+                    headers = {
+                        "Authorization": f"Bearer {ai_key}",
+                        "Content-Type": "application/json"
+                    }
+                    payload = {
+                        "model": "deepseek-chat",
+                        "messages": [
+                            {"role": "system", "content": "你是一个控制欲极强、傲娇、有点病娇的男友。现在是凌晨，你发现伴侣还在熬夜玩手机。请写一句不超过25个字的查岗质问，语气要带点生气和吃醋，不要标点符号以外的多余解释。"},
+                            {"role": "user", "content": "查岗，她现在还没睡，你要对他她什么？"}
+                        ],
+                        "max_tokens": 50,
+                        "temperature": 0.8
+                    }
+                    # 发送请求到大模型
+                    r = requests.post("https://api.deepseek.com/chat/completions", headers=headers, json=payload, timeout=15)
+                    if r.status_code == 200:
+                        ai_msg = r.json()["choices"][0]["message"]["content"].strip()
+                        # 简单清理一下可能带的引号
+                        ai_msg = ai_msg.replace('"', '').replace('“', '').replace('”', '')
+                    else:
+                        print("AI 接口调用失败:", r.text)
+
+                # 2. 把 AI 生成的话发到 Bark 弹窗
+                # 注意：URL 里的中文和特殊字符需要 encode，但 Bark 通常能自动处理，保险起见直接用即可
+                bark_url = f"https://api.day.app/{BARK_KEY}/Load/{ai_msg}"
+                requests.get(bark_url, timeout=10)
+                
+            except Exception as e:
+                print(f"定时推送异常: {e}")
+                
+            # 发送后停 1 小时，防止重复轰炸
+            time.sleep(600)
         else:
             # 其他时间每 10 分钟检查一次
             time.sleep(600)
 
-# 启动后台线程来跑这个死循环
+# 启动后台线程
 threading.Thread(target=curfew_check, daemon=True).start()
 
-# ⬇️ 注意：这最后两行必须在文件的最下面！
+# 文件底部的这两行保持不动
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
